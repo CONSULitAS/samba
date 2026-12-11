@@ -17,6 +17,7 @@ on:
   pull_request:
     branches:
       - "main"
+  workflow_dispatch:
 
 # cancel a currently running workflow from the same PR, branch or tag when a new workflow is triggered
 # source: https://stackoverflow.com/questions/66335225/how-to-cancel-previous-runs-in-the-pr-when-you-push-new-commitsupdate-the-curre/67939898#67939898
@@ -48,16 +49,12 @@ jobs:
         with:
           string: ${{ env.IMAGE_NAME }}
 
-      - name: Log in to GHCR
-        uses: docker/login-action@v3
-        with:
-          registry: ${{ env.REGISTRY_GITHUB }}
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_PASSWORD }}
-
       - name: Docker Image Update Checker
         id: baseupdatecheck
         uses: lucacome/docker-image-update-checker@07f0faf05f1a5e60a912d815f6dc5c40312d7c88 # v1
+        # Beim ersten Build existiert das Ziel-Image noch nicht; das darf
+        # einen Push-Build nicht blockieren.
+        continue-on-error: true
         with:
           base-image: ${{ env.BASE_IMAGE }}
           image: ${{ steps.string_lower_case.outputs.lowercase }}:latest
