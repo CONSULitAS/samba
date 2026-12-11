@@ -1,12 +1,9 @@
 FROM alpine:latest
 EXPOSE 137/udp 138/udp 139 445
-# /etc ist bewusst kein Volume: Der Entrypoint erzeugt smb.conf und die
-# Benutzer bei jedem Start neu. Ein Volume auf /etc kollidiert mit Dockers
-# reservierten Dateien (/etc/hostname, /etc/hosts, /etc/resolv.conf).
-VOLUME ["/var/cache/samba",\
-    "/var/lib/samba",\
-    "/var/log/samba",\
-    "/run/samba"]
+# Keine VOLUME-Deklarationen: /etc bleibt ephemär (der Entrypoint erzeugt die
+# Konfiguration bei jedem Start neu). Laufzeit-, Cache- und Log-Pfade werden im
+# Compose-Projekt als tmpfs betrieben, /var/lib/samba als named Volume.
+# Dadurch entstehen keine impliziten anonymen Volumes mehr.
 
 # first layer - mostly static
 COPY scripts/samba.sh /usr/bin/
