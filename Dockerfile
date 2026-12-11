@@ -1,7 +1,9 @@
 FROM alpine:latest
 EXPOSE 137/udp 138/udp 139 445
-VOLUME ["/etc",\
-    "/var/cache/samba",\
+# /etc ist bewusst kein Volume: Der Entrypoint erzeugt smb.conf und die
+# Benutzer bei jedem Start neu. Ein Volume auf /etc kollidiert mit Dockers
+# reservierten Dateien (/etc/hostname, /etc/hosts, /etc/resolv.conf).
+VOLUME ["/var/cache/samba",\
     "/var/lib/samba",\
     "/var/log/samba",\
     "/run/samba"]
