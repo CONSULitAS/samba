@@ -1,4 +1,3 @@
----
 # This workflow uses actions that are not certified by GitHub.
 # They are provided by a third-party and are governed by
 # separate terms of service, privacy policy, and support
@@ -11,19 +10,24 @@ on:
     - cron: "5 4 * * 0" # At 04:05 on Sunday
   push:
     branches:
-      - "**"
+      - master
     tags:
       - "v*.*.*"
   pull_request:
     branches:
-      - "main"
+      - master
   workflow_dispatch:
 
-# cancel a currently running workflow from the same PR, branch or tag when a new workflow is triggered
-# source: https://stackoverflow.com/questions/66335225/how-to-cancel-previous-runs-in-the-pr-when-you-push-new-commitsupdate-the-curre/67939898#67939898
+# cancel a currently running workflow from the same PR, branch or tag
+# when a new workflow is triggered
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
+
+# Checkov CKV2_GHA_1 verlangt explizite Top-Level-Permissions; die Jobs
+# setzen ihre eigenen, hier bleibt es beim Minimum fuer alle.
+permissions:
+  contents: read
 
 env:
   REGISTRY_GITHUB: ghcr.io
@@ -36,24 +40,27 @@ jobs:
     name: evaluate if container should be build
     runs-on: ubuntu-latest
     timeout-minutes: 5
+
     permissions:
       contents: read
+
     outputs:
       condition_met: ${{ steps.set_output.outputs.run_jobs }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - id: string_lower_case
-        uses: Entepotenz/change-string-case-action-min-dependencies@5278bdd8405cb5124456eedb559582f1839fcc86 # v1
-        with:
-          string: ${{ env.IMAGE_NAME }}
+    steps:
+      - name: Determine lowercase image name
+        id: string_lower_case
+        env:
+          IMAGE_NAME: ${{ env.IMAGE_NAME }}
+        run: |
+          lowercase="$(printf '%s' "${IMAGE_NAME}" | tr '[:upper:]' '[:lower:]')"
+          echo "lowercase=${lowercase}" >> "$GITHUB_OUTPUT"
 
       - name: Docker Image Update Checker
         id: baseupdatecheck
-        uses: lucacome/docker-image-update-checker@07f0faf05f1a5e60a912d815f6dc5c40312d7c88 # v1
-        # Beim ersten Build existiert das Ziel-Image noch nicht; das darf
-        # einen Push-Build nicht blockieren.
+        uses: lucacome/docker-image-update-checker@v3
+        # Beim ersten Build oder bei einem noch nicht lesbaren Ziel-Image
+        # darf ein Push-Build nicht blockiert werden.
         continue-on-error: true
         with:
           base-image: ${{ env.BASE_IMAGE }}
@@ -72,7 +79,8 @@ jobs:
             echo "run_jobs=false" >> "$GITHUB_OUTPUT"
             echo "### Everything is already up-to-date!" >> "$GITHUB_STEP_SUMMARY"
           fi
-          { 
+
+          {
             echo "IMAGE_NEEDS_UPDATE:='$IMAGE_NEEDS_UPDATE'"
             echo "GIT_EVENT_NAME:='$GIT_EVENT_NAME'"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -82,6 +90,7 @@ jobs:
     needs: [check-pre-condition]
     if: needs.check-pre-condition.outputs.condition_met == 'true'
     timeout-minutes: 20
+
     permissions:
       contents: read
       packages: write
@@ -89,40 +98,48 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@v7
 
       # - name: Install Cosign
       #   uses: sigstore/cosign-installer@11086d25041f77fe8fe7b9ea4e48e3b9192b8f19 # v3.1.2
 
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+        uses: docker/setup-qemu-action@v4
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        uses: docker/setup-buildx-action@v4
 
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY_GITHUB }}
-          username: ${{ github.repository_owner }}
+          username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Login to DockerHub
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Extract metadata (tags, labels) for Docker
         id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        uses: docker/metadata-action@v6
         with:
-          images: ${{ env.REGISTRY_GITHUB }}/${{ env.IMAGE_NAME }}
+          images: ${{ env.IMAGE_NAME }},${{ env.REGISTRY_GITHUB }}/${{ env.IMAGE_NAME }}
           tags: |
             type=ref,event=branch
+            type=ref,event=tag
             type=raw,value=latest,enable=${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
           flavor: |
-            latest=auto
+            latest=false
             prefix=
             suffix=
 
       - name: Build and push Docker image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        uses: docker/build-push-action@v7
         id: build-and-push
         with:
           context: .
@@ -132,27 +149,18 @@ jobs:
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          # Herkunftsnachweis und SBOM fuer die veroeffentlichten Images
+          provenance: true
+          sbom: true
+          # Buildx-Cache im GitHub-Actions-Cache, spart bei vier Plattformen Zeit
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
-      # - name: Extract metadata (tags, labels) for Docker
-      #   id: docker_meta
-      #   uses: docker/metadata-action@v5
-      #   with:
-      #     images: ${{ env.REGISTRY_GITHUB }}/${{ env.IMAGE_NAME }}
-      #     tags: |
-      #       type=sha,format=long
-
-      # # https://docs.github.com/en/actions/security-guides/security-hardening-for-github-actions#using-an-intermediate-environment-variable
-      # - name: Sign image with a key
-      #   run: |
-      #     cosign sign --yes --key env://COSIGN_PRIVATE_KEY "${TAGS}@${DIGEST}"
-      #   env:
-      #     TAGS: ${{ steps.docker_meta.outputs.tags }}
-      #     COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
-      #     COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
-      #     DIGEST: ${{ steps.build-and-push.outputs.digest }}
-
-      # - name: Sign the images with GitHub OIDC Token
-      #   env:
-      #     DIGEST: ${{ steps.build-and-push.outputs.digest }}
-      #     TAGS: ${{ steps.docker_meta.outputs.tags }}
-      #   run: cosign sign --yes "${TAGS}@${DIGEST}"
+      - name: Docker Hub Description
+        if: github.event_name != 'pull_request'
+        uses: peter-evans/dockerhub-description@v5
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ env.IMAGE_NAME }}
+          readme-filepath: ./README.md
