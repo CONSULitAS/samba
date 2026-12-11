@@ -11,7 +11,9 @@ jobs:
   keep-github-actions-alive:
     name: Cronjob based GitHub action
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Keep your GitHub Actions alive automatically
-        uses: Entepotenz/keep-github-actions-alive-min-dependencies@v1
+        uses: Entepotenz/keep-github-actions-alive-min-dependencies@2b8591b952e0448a961600c336393cdcd4c1a9b6 # v1
