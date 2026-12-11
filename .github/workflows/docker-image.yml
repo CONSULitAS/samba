@@ -65,7 +65,7 @@ jobs:
           IMAGE_NEEDS_UPDATE: ${{ steps.baseupdatecheck.outputs.needs-updating }}
           GIT_EVENT_NAME: ${{ github.event_name }}
         run: |
-          if [ "$IMAGE_NEEDS_UPDATE" = "true" ] || [ "$GIT_EVENT_NAME" = "push" ] || [ "$GIT_EVENT_NAME" = "pull_request" ]; then
+          if [ "$IMAGE_NEEDS_UPDATE" = "true" ] || [ "$GIT_EVENT_NAME" = "push" ] || [ "$GIT_EVENT_NAME" = "pull_request" ] || [ "$GIT_EVENT_NAME" = "workflow_dispatch" ]; then
             echo "run_jobs=true" >> "$GITHUB_OUTPUT"
             echo "### We need to build a new docker image! :rocket:" >> "$GITHUB_STEP_SUMMARY"
           else
